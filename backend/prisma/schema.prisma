@@ -1,0 +1,353 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  ADMIN
+  FACULTY
+  STUDENT
+}
+
+enum RoomType {
+  CLASSROOM
+  LABORATORY
+  SEMINAR_HALL
+}
+
+enum SubjectType {
+  THEORY
+  PRACTICAL
+  TUTORIAL
+  ELECTIVE
+  BOTH
+}
+
+enum LectureStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+  HOLIDAY
+  EXAM
+  EXTRA
+}
+
+enum ConflictType {
+  FACULTY_DOUBLE_BOOKED
+  ROOM_DOUBLE_BOOKED
+  DIVISION_DOUBLE_BOOKED
+  LAB_IN_CLASSROOM
+  LAB_CONTINUITY_BROKEN
+  FACULTY_UNAVAILABLE
+  WORKLOAD_EXCEEDED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+// ==========================================
+// CORE ENTITIES (USERS)
+// ==========================================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  admin     Admin?
+  faculty   Faculty?
+  student   Student?
+}
+
+model Admin {
+  id           String @id @default(uuid())
+  userId       String @unique
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  adminId      String @unique
+  mobile       String
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+}
+
+model Faculty {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String
+  facultyId         String    @unique
+  mobile            String
+  departmentId      String
+  department        Department @relation(fields: [departmentId], references: [id])
+  
+  // Workload rules
+  maxDailyLectures  Int       @default(4)
+  maxWeeklyLectures Int       @default(20)
+  labEligible       Boolean   @default(true)
+  
+  subjects          FacultySubject[]
+  schedules         LectureSchedule[]
+  availabilities    FacultyAvailability[]
+}
+
+model Student {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  enrollment String   @unique
+  rollNo     String
+  mobile     String
+  divisionId String
+  division   Division @relation(fields: [divisionId], references: [id])
+  batchId    String?
+  batch      Batch?   @relation(fields: [batchId], references: [id])
+  labBatchId String?
+  labBatch   LabBatch? @relation(fields: [labBatchId], references: [id])
+}
+
+// ==========================================
+// ACADEMIC HIERARCHY
+// ==========================================
+
+model AcademicYear {
+  id        String     @id @default(uuid())
+  name      String     // e.g., 2026-2027
+  startDate DateTime
+  endDate   DateTime
+  isActive  Boolean    @default(false)
+  semesters Semester[]
+  holidays  Holiday[]
+}
+
+model Department {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  code      String     @unique
+  semesters Semester[]
+  faculty   Faculty[]
+  admins    Admin[]
+  rooms     Room[]
+}
+
+model Semester {
+  id             String       @id @default(uuid())
+  name           String       // e.g., Semester 1
+  startDate      DateTime
+  endDate        DateTime
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id])
+  departmentId   String
+  department     Department   @relation(fields: [departmentId], references: [id])
+  divisions      Division[]
+  subjects       Subject[]
+}
+
+model Division {
+  id         String   @id @default(uuid())
+  name       String   // e.g., A, B, C
+  semesterId String
+  semester   Semester @relation(fields: [semesterId], references: [id])
+  students   Student[]
+  schedules  LectureSchedule[]
+  batches    Batch[]
+  labBatches LabBatch[]
+}
+
+model Batch {
+  id         String   @id @default(uuid())
+  name       String   // e.g., Batch 1
+  divisionId String
+  division   Division @relation(fields: [divisionId], references: [id])
+  students   Student[]
+}
+
+model LabBatch {
+  id         String   @id @default(uuid())
+  name       String   // e.g., Lab L1
+  divisionId String
+  division   Division @relation(fields: [divisionId], references: [id])
+  students   Student[]
+  schedules  LectureSchedule[]
+}
+
+// ==========================================
+// SUBJECTS & ALLOCATIONS
+// ==========================================
+
+model Subject {
+  id                  String       @id @default(uuid())
+  name                String
+  code                String       @unique
+  type                SubjectType
+  semesterId          String
+  semester            Semester     @relation(fields: [semesterId], references: [id])
+  
+  credits             Int          @default(3)
+  lecturesPerWeek     Int          @default(3)
+  practicalsPerWeek   Int          @default(0)
+  tutorialsPerWeek    Int          @default(0)
+  
+  labRequired         Boolean      @default(false)
+  labDuration         Int          @default(2) // in hours/slots
+  
+  isElective          Boolean      @default(false)
+  electiveGroupId     String?
+  electiveGroup       ElectiveGroup? @relation(fields: [electiveGroupId], references: [id])
+
+  faculty             FacultySubject[]
+  schedules           LectureSchedule[]
+}
+
+model ElectiveGroup {
+  id       String    @id @default(uuid())
+  name     String    // e.g., Professional Elective I
+  subjects Subject[]
+}
+
+model FacultySubject {
+  id         String  @id @default(uuid())
+  facultyId  String
+  subjectId  String
+  faculty    Faculty @relation(fields: [facultyId], references: [id])
+  subject    Subject @relation(fields: [subjectId], references: [id])
+  
+  @@unique([facultyId, subjectId])
+}
+
+// ==========================================
+// INFRASTRUCTURE
+// ==========================================
+
+model Building {
+  id    String @id @default(uuid())
+  name  String @unique
+  rooms Room[]
+}
+
+model Room {
+  id           String   @id @default(uuid())
+  name         String   // Room 203, Lab 1
+  capacity     Int
+  type         RoomType
+  buildingId   String?
+  building     Building? @relation(fields: [buildingId], references: [id])
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  isAvailable  Boolean  @default(true)
+  
+  schedules    LectureSchedule[]
+}
+
+// ==========================================
+// TIMETABLE SETTINGS
+// ==========================================
+
+model WorkingDay {
+  id        String    @id @default(uuid())
+  day       DayOfWeek @unique
+  isActive  Boolean   @default(true)
+}
+
+model TimeSlot {
+  id        String   @id @default(uuid())
+  startTime String   // e.g., "09:00"
+  endTime   String   // e.g., "10:00"
+  isBreak   Boolean  @default(false)
+  
+  schedules LectureSchedule[]
+  availabilities FacultyAvailability[]
+}
+
+model Holiday {
+  id             String       @id @default(uuid())
+  name           String
+  date           DateTime
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id])
+}
+
+model FacultyAvailability {
+  id          String   @id @default(uuid())
+  facultyId   String
+  faculty     Faculty  @relation(fields: [facultyId], references: [id])
+  day         DayOfWeek
+  timeSlotId  String
+  timeSlot    TimeSlot @relation(fields: [timeSlotId], references: [id])
+  isPreferred Boolean  @default(false)
+  isAvailable Boolean  @default(true)
+  
+  @@unique([facultyId, day, timeSlotId])
+}
+
+// ==========================================
+// CORE SCHEDULING
+// ==========================================
+
+model LectureSchedule {
+  id           String        @id @default(uuid())
+  date         DateTime
+  day          DayOfWeek
+  status       LectureStatus @default(SCHEDULED)
+  
+  timeSlotId   String
+  timeSlot     TimeSlot      @relation(fields: [timeSlotId], references: [id])
+  
+  subjectId    String
+  subject      Subject       @relation(fields: [subjectId], references: [id])
+  
+  facultyId    String
+  faculty      Faculty       @relation(fields: [facultyId], references: [id])
+  
+  roomId       String
+  room         Room          @relation(fields: [roomId], references: [id])
+  
+  divisionId   String
+  division     Division      @relation(fields: [divisionId], references: [id])
+  
+  labBatchId   String?
+  labBatch     LabBatch?     @relation(fields: [labBatchId], references: [id])
+  
+  conflicts    TimetableConflict[]
+}
+
+// ==========================================
+// AI & SYSTEM
+// ==========================================
+
+model TimetableConflict {
+  id                String          @id @default(uuid())
+  scheduleId        String
+  schedule          LectureSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  type              ConflictType
+  description       String
+  resolved          Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  message    String
+  targetRole Role
+  userId     String?  // Optional: for specific user
+  read       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
