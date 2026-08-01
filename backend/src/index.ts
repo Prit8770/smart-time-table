@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import authRoutes from './routes/auth';
 import apiRoutes from './routes/api';
 import generateRoutes from './routes/generate';
+import aiRoutes from './routes/ai';
 
 dotenv.config();
 
@@ -17,6 +18,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/v1', apiRoutes);
 app.use('/api/v1/generate', generateRoutes);
+app.use('/api/ai', aiRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Smart Time-Table API is running' });

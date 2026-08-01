@@ -1,197 +1,90 @@
-import { PrismaClient, SubjectType, RoomType, DayOfWeek } from '@prisma/client';
-
-const prisma = new PrismaClient();
+/**
+ * Thin orchestration wrapper: load -> solve -> persist.
+ *
+ * The scheduling logic itself now lives in ./scheduling as a pure function so
+ * the AI verification loop can re-run it against a hypothetical dataset
+ * without touching the database. See ./scheduling/solver.ts.
+ */
+import { prisma } from '../lib/prisma';
+import { loadDataset } from './scheduling/dataset';
+import { solve } from './scheduling/solver';
+import type { Dataset, SolveResult } from './scheduling/types';
 
 export class SchedulingEngine {
-  private matrix: any[] = [];
-  private conflicts: any[] = [];
+  private dataset?: Dataset;
+  private result?: SolveResult;
 
   constructor(private academicYearId: string) {}
 
   public async generateTimetable() {
-    console.log(`Starting Scheduling Engine for Academic Year: ${this.academicYearId}`);
-    
-    // 1. Fetch Master Data
-    const [workingDays, timeSlots, rooms, divisions, facultyAllocations] = await Promise.all([
-      prisma.workingDay.findMany({ where: { isActive: true } }),
-      prisma.timeSlot.findMany({ orderBy: { startTime: 'asc' } }),
-      prisma.room.findMany({ where: { isAvailable: true } }),
-      prisma.division.findMany({
-        include: {
-          semester: {
-            include: {
-              subjects: {
-                include: { faculty: { include: { faculty: true } } }
-              }
-            }
-          }
-        }
-      }),
-      prisma.facultySubject.findMany({ include: { faculty: true, subject: true } })
-    ]);
+    console.log(`Scheduling for academic year: ${this.academicYearId}`);
+    this.dataset = await loadDataset(this.academicYearId);
+    this.result = solve(this.dataset);
 
-    // 2. Prepare Lecture Queue
-    let lectureQueue: any[] = [];
-    
-    divisions.forEach(division => {
-      division.semester.subjects.forEach(subject => {
-        // Find assigned faculty
-        const assignment = facultyAllocations.find(fa => fa.subjectId === subject.id);
-        if (!assignment) return; // Unassigned subject
-
-        // Queue Theory Lectures
-        for (let i = 0; i < subject.lecturesPerWeek; i++) {
-          lectureQueue.push({
-            type: 'THEORY',
-            subject,
-            faculty: assignment.faculty,
-            division,
-            duration: 1
-          });
-        }
-
-        // Queue Practicals
-        for (let i = 0; i < subject.practicalsPerWeek; i++) {
-          lectureQueue.push({
-            type: 'PRACTICAL',
-            subject,
-            faculty: assignment.faculty,
-            division,
-            duration: subject.labDuration || 2
-          });
-        }
-      });
-    });
-
-    // 3. Shuffle queue to add randomness (Greedy heuristic)
-    lectureQueue = lectureQueue.sort(() => Math.random() - 0.5);
-
-    // Trackers for constraints
-    const facultyWorkload = new Map<string, number>(); // facultyId -> count
-    const dailyFacultyWorkload = new Map<string, Map<string, number>>(); // facultyId -> date -> count
-    
-    const assignedSlots = new Set<string>(); // "day-timeSlotId-roomId"
-    const facultySlots = new Set<string>();  // "day-timeSlotId-facultyId"
-    const divisionSlots = new Set<string>(); // "day-timeSlotId-divisionId"
-
-    const baseDate = new Date(); // In reality, calculate from Semester start date
-
-    // 4. Greedy Slot Filling
-    for (const day of workingDays) {
-      for (let slotIndex = 0; slotIndex < timeSlots.length; slotIndex++) {
-        const slot = timeSlots[slotIndex];
-        if (slot.isBreak) continue;
-
-        const unassignedQueue: any[] = [];
-
-        while (lectureQueue.length > 0) {
-          const lecture = lectureQueue.shift();
-          
-          // Check Constraints
-          const facSlotKey = `${day.day}-${slot.id}-${lecture.faculty.id}`;
-          const divSlotKey = `${day.day}-${slot.id}-${lecture.division.id}`;
-
-          // Hard Constraint 1 & 3: Double booking
-          if (facultySlots.has(facSlotKey) || divisionSlots.has(divSlotKey)) {
-            unassignedQueue.push(lecture);
-            continue;
-          }
-
-          // Find suitable room
-          const requiredRoomType = lecture.type === 'PRACTICAL' ? RoomType.LABORATORY : RoomType.CLASSROOM;
-          const room = rooms.find(r => 
-            r.type === requiredRoomType && 
-            !assignedSlots.has(`${day.day}-${slot.id}-${r.id}`)
-          );
-
-          // Hard Constraint 2 & 4: Room double booking and correct room type
-          if (!room) {
-            unassignedQueue.push(lecture);
-            continue;
-          }
-
-          // Hard Constraint 5: Continuity for Labs
-          if (lecture.duration > 1) {
-             // Check if next consecutive slots are available for room, faculty, division
-             let canFit = true;
-             for (let d = 1; d < lecture.duration; d++) {
-               const nextSlot = timeSlots[slotIndex + d];
-               if (!nextSlot || nextSlot.isBreak) { canFit = false; break; }
-               if (facultySlots.has(`${day.day}-${nextSlot.id}-${lecture.faculty.id}`)) canFit = false;
-               if (divisionSlots.has(`${day.day}-${nextSlot.id}-${lecture.division.id}`)) canFit = false;
-               if (assignedSlots.has(`${day.day}-${nextSlot.id}-${room.id}`)) canFit = false;
-             }
-             if (!canFit) {
-               unassignedQueue.push(lecture);
-               continue;
-             }
-          }
-
-          // Hard Constraint 7: Workload
-          const currentDaily = dailyFacultyWorkload.get(lecture.faculty.id)?.get(day.day) || 0;
-          if (currentDaily >= lecture.faculty.maxDailyLectures) {
-            unassignedQueue.push(lecture);
-            continue;
-          }
-
-          // Assign Lecture!
-          for (let d = 0; d < lecture.duration; d++) {
-             const targetSlot = timeSlots[slotIndex + d];
-             
-             assignedSlots.add(`${day.day}-${targetSlot.id}-${room.id}`);
-             facultySlots.add(`${day.day}-${targetSlot.id}-${lecture.faculty.id}`);
-             divisionSlots.add(`${day.day}-${targetSlot.id}-${lecture.division.id}`);
-             
-             // Track Workload
-             if (!dailyFacultyWorkload.has(lecture.faculty.id)) dailyFacultyWorkload.set(lecture.faculty.id, new Map());
-             dailyFacultyWorkload.get(lecture.faculty.id)!.set(day.day, currentDaily + 1);
-
-             this.matrix.push({
-               date: baseDate,
-               day: day.day,
-               timeSlotId: targetSlot.id,
-               subjectId: lecture.subject.id,
-               facultyId: lecture.faculty.id,
-               roomId: room.id,
-               divisionId: lecture.division.id,
-               status: 'SCHEDULED'
-             });
-          }
-        }
-        
-        // Put unassigned back for next slots
-        lectureQueue = unassignedQueue;
-      }
+    if (this.result.conflicts.length > 0) {
+      console.warn(`${this.result.conflicts.length} conflict(s) after solving.`);
     }
+    return { scheduled: this.result.placed, conflicts: this.result.conflicts };
+  }
 
-    // Unassigned lectures become missing lecture conflicts
-    if (lectureQueue.length > 0) {
-      console.warn(`Could not schedule ${lectureQueue.length} lectures due to strict constraints.`);
-      lectureQueue.forEach(l => {
-        this.conflicts.push({
-          type: 'MISSING_LECTURE',
-          description: `Unable to schedule ${l.subject.name} for ${l.division.name}`,
-          metadata: l
-        });
-      });
-    }
-
-    return { scheduled: this.matrix, conflicts: this.conflicts };
+  /** The dataset this run was solved against — used by the AI repair layer. */
+  public getDataset(): Dataset | undefined {
+    return this.dataset;
   }
 
   public async saveToDatabase() {
-    // Wrap in transaction for safety
+    if (!this.result) throw new Error('generateTimetable() must run before saveToDatabase()');
+    const { placed, conflicts } = this.result;
+    const now = new Date();
+
     await prisma.$transaction(async (tx) => {
-       // Delete existing for this academic year to avoid duplication
-       // Note: In production you would scope this by Semester/Division
-       
-       if (this.matrix.length > 0) {
-         await tx.lectureSchedule.createMany({
-           data: this.matrix
-         });
-       }
+      // Clear the previous run first. The original code carried a comment
+      // claiming it did this but never did, so every regeneration doubled
+      // the timetable.
+      const divisionIds = (
+        await tx.division.findMany({
+          where: { semester: { academicYearId: this.academicYearId } },
+          select: { id: true },
+        })
+      ).map((d) => d.id);
+
+      if (divisionIds.length > 0) {
+        await tx.lectureSchedule.deleteMany({ where: { divisionId: { in: divisionIds } } });
+      }
+      await tx.timetableConflict.deleteMany({
+        where: { academicYearId: this.academicYearId },
+      });
+
+      if (placed.length > 0) {
+        await tx.lectureSchedule.createMany({
+          data: placed.map((p) => ({
+            // Still a single date per row — the weekly-template migration
+            // (DECISIONS.md D-008) is deferred to a later phase.
+            date: now,
+            day: p.day as any,
+            timeSlotId: p.timeSlotId,
+            subjectId: p.subjectId,
+            facultyId: p.facultyId,
+            roomId: p.roomId,
+            divisionId: p.divisionId,
+            status: 'SCHEDULED' as const,
+          })),
+        });
+      }
+
+      if (conflicts.length > 0) {
+        await tx.timetableConflict.createMany({
+          data: conflicts.map((c) => ({
+            academicYearId: this.academicYearId,
+            scheduleId: null,
+            type: c.type as any,
+            description: c.description,
+            metadata: c.metadata as any,
+          })),
+        });
+      }
     });
 
-    console.log(`Saved ${this.matrix.length} lectures to the database.`);
+    console.log(`Saved ${placed.length} lectures and ${conflicts.length} conflicts.`);
   }
 }

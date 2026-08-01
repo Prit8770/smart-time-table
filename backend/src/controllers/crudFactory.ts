@@ -1,7 +1,5 @@
 import { Request, Response } from 'express';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 export const createCrudController = (modelName: keyof typeof prisma) => {
   // We need to assert types safely as PrismaClient index signature can be tricky

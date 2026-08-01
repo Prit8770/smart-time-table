@@ -48,6 +48,9 @@ enum ConflictType {
   LAB_CONTINUITY_BROKEN
   FACULTY_UNAVAILABLE
   WORKLOAD_EXCEEDED
+  MISSING_LECTURE      // could not be placed in any slot
+  NO_FACULTY_ASSIGNED  // subject has no FacultySubject row for this division
+  NO_SUITABLE_ROOM     // no room of the required type was ever free
 }
 
 enum DayOfWeek {
@@ -136,6 +139,7 @@ model AcademicYear {
   isActive  Boolean    @default(false)
   semesters Semester[]
   holidays  Holiday[]
+  conflicts TimetableConflict[]
 }
 
 model Department {
@@ -162,14 +166,15 @@ model Semester {
 }
 
 model Division {
-  id         String   @id @default(uuid())
-  name       String   // e.g., A, B, C
-  semesterId String
-  semester   Semester @relation(fields: [semesterId], references: [id])
-  students   Student[]
-  schedules  LectureSchedule[]
-  batches    Batch[]
-  labBatches LabBatch[]
+  id              String   @id @default(uuid())
+  name            String   // e.g., A, B, C
+  semesterId      String
+  semester        Semester @relation(fields: [semesterId], references: [id])
+  students        Student[]
+  schedules       LectureSchedule[]
+  batches         Batch[]
+  labBatches      LabBatch[]
+  facultySubjects FacultySubject[]
 }
 
 model Batch {
@@ -223,14 +228,27 @@ model ElectiveGroup {
   subjects Subject[]
 }
 
+// Allocation of one faculty member to one subject FOR ONE DIVISION.
+//
+// divisionId is what fixes the "first faculty wins" bug: without it, two
+// professors teaching the same subject to different divisions collapsed to
+// whichever row was found first, and both divisions were scheduled against
+// the same person — guaranteeing unsolvable conflicts.
+//
+// The unique constraint is the real fix. @@unique([subjectId, divisionId])
+// makes "one teacher per subject per division" a database invariant rather
+// than something the engine has to remember.
 model FacultySubject {
-  id         String  @id @default(uuid())
+  id         String   @id @default(uuid())
   facultyId  String
   subjectId  String
-  faculty    Faculty @relation(fields: [facultyId], references: [id])
-  subject    Subject @relation(fields: [subjectId], references: [id])
-  
-  @@unique([facultyId, subjectId])
+  divisionId String
+  faculty    Faculty  @relation(fields: [facultyId], references: [id])
+  subject    Subject  @relation(fields: [subjectId], references: [id])
+  division   Division @relation(fields: [divisionId], references: [id])
+
+  @@unique([subjectId, divisionId])
+  @@index([facultyId])
 }
 
 // ==========================================
@@ -334,13 +352,31 @@ model LectureSchedule {
 // ==========================================
 
 model TimetableConflict {
-  id                String          @id @default(uuid())
-  scheduleId        String
-  schedule          LectureSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  id                String           @id @default(uuid())
+
+  // Nullable: a MISSING_LECTURE conflict describes a session that was never
+  // placed, so no LectureSchedule row exists to point at. Requiring this FK
+  // made those conflicts impossible to persist, which blocked the AI repair
+  // layer entirely.
+  scheduleId        String?
+  schedule          LectureSchedule? @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  // Scope, so conflicts can be fetched for a generation run without a schedule.
+  academicYearId    String?
+  academicYear      AcademicYear?    @relation(fields: [academicYearId], references: [id])
+
   type              ConflictType
   description       String
-  resolved          Boolean         @default(false)
-  createdAt         DateTime        @default(now())
+
+  // Structured detail the AI repair layer (L2) reads to build its diagnostic
+  // bundle: subjectId, divisionId, facultyId, sessionsNeeded, etc. Without
+  // this the model only sees a prose string and cannot propose a targeted fix.
+  metadata          Json?
+
+  resolved          Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+
+  @@index([academicYearId, resolved])
 }
 
 model Notification {
