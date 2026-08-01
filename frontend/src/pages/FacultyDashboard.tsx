@@ -92,7 +92,7 @@ const FacultyDashboard = () => {
                   No lectures scheduled
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
                   {lectures.map((lecture) => (
                     <div 
                       key={lecture.id} 

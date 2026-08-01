@@ -96,10 +96,10 @@ const GenericCrudUI: React.FC<GenericCrudUIProps> = ({ title, description, colum
 
       {/* Data Table */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
+        <div className="overflow-x-auto overflow-y-auto max-h-[460px]">
+          <table className="w-full text-left border-collapse relative">
+            <thead className="sticky top-0 z-10 bg-gray-50 dark:bg-gray-900 shadow-sm">
+              <tr className="border-b border-gray-200 dark:border-gray-700">
                 {columns.map((col, idx) => (
                   <th key={idx} className="px-6 py-4 text-sm font-semibold text-gray-700 dark:text-gray-300">
                     {col}

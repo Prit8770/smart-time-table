@@ -1,18 +1,20 @@
 import React from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { 
   Building2, BookOpen, Users, CalendarDays, 
   DoorOpen, LayoutDashboard, Database,
-  Settings, Clock, Briefcase, FileText, AlertTriangle, Play
+  Settings, Clock, Briefcase, FileText, AlertTriangle, Sparkles
 } from 'lucide-react';
 import AdminSemesters from './AdminSemesters';
 import AdminSubjects from './AdminSubjects';
 import GenericCrudUI from './admin/GenericCrudUI';
+import AiTimetableRepair from './admin/AiTimetableRepair';
 
 const AdminDashboard = () => {
   const sidebarItems = [
     { label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" />, path: '/admin' },
+    { label: 'AI Timetable Repair', icon: <Sparkles className="w-5 h-5 text-purple-400" />, path: '/admin/ai-repair' },
     
     // Core Master Data
     { label: 'Semesters', icon: <CalendarDays className="w-5 h-5" />, path: '/admin/semesters' },
@@ -50,6 +52,7 @@ const AdminDashboard = () => {
     >
       <Routes>
         <Route path="/" element={<AdminHome />} />
+        <Route path="/ai-repair" element={<AiTimetableRepair />} />
         
         {/* Customized Modules */}
         <Route path="/semesters" element={<AdminSemesters />} />
@@ -104,21 +107,29 @@ const GraduationCapIcon = (props: any) => (
 );
 
 const AdminHome = () => {
+  const navigate = useNavigate();
   return (
     <div className="space-y-8">
       {/* AI Assistant Banner */}
-      <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl p-6 text-white shadow-lg flex items-center justify-between">
+      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 rounded-2xl p-6 text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-white/10">
         <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-xs font-bold text-purple-100 uppercase tracking-wider mb-2">
+            <Sparkles className="w-3.5 h-3.5 animate-pulse text-purple-300" />
+            New: Solver-Verified Engine
+          </div>
           <h2 className="text-2xl font-bold flex items-center gap-2">
-            <Play className="w-6 h-6" />
-            AI Scheduling Engine
+            AI Timetable Repair & Diagnostics
           </h2>
-          <p className="text-indigo-100 mt-2 max-w-2xl">
-            Detect timetable conflicts, balance workloads, and generate completely conflict-free master timetables automatically.
+          <p className="text-indigo-100 mt-2 max-w-2xl text-sm leading-relaxed">
+            Detect timetable conflicts, balance faculty workload constraints, and simulate solver-verified schedule repairs automatically without human delusion.
           </p>
         </div>
-        <button className="bg-white text-indigo-600 px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-          Generate Timetable
+        <button 
+          onClick={() => navigate('/admin/ai-repair')}
+          className="bg-white text-indigo-700 px-6 py-3.5 rounded-xl font-extrabold shadow-lg hover:shadow-2xl transition-all hover:-translate-y-1 flex items-center gap-2 shrink-0 cursor-pointer"
+        >
+          <Sparkles className="w-5 h-5 text-purple-600" />
+          Launch AI Engine
         </button>
       </div>
 

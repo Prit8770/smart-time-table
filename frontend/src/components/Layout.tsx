@@ -56,7 +56,7 @@ const Layout: React.FC<LayoutProps> = ({ children, title, role, sidebarItems, us
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex text-gray-900 dark:text-gray-100 font-sans">
+    <div className="h-screen overflow-hidden bg-gray-50 dark:bg-gray-900 flex text-gray-900 dark:text-gray-100 font-sans">
       
       {/* Sidebar */}
       <aside className="w-64 hidden md:flex flex-col bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700">

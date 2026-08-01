@@ -23,7 +23,7 @@ const StudentDashboard = () => {
     >
       <div className="max-w-4xl mx-auto">
         <h2 className="text-2xl font-bold mb-6">Today's Schedule</h2>
-        <div className="space-y-4">
+        <div className="space-y-4 max-h-[450px] overflow-y-auto pr-1">
           {todaysLectures.map((lecture) => (
             <div 
               key={lecture.id} 
